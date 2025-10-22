@@ -1,0 +1,64 @@
+# VNC Wrapper Containerfile
+# This wraps ANY existing container image with VNC + XFCE4 desktop
+# Usage: podman build -f Containerfile.vnc-wrapper --build-arg BASE_IMAGE=<your-image> -t <your-image>:vnc
+
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+# Switch to root to install packages
+# (base image may have switched to non-root user)
+USER root
+
+# VNC configuration
+ENV DEBIAN_FRONTEND=noninteractive
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute
+ENV VNC_ENABLED=1
+# Default display - can be overridden at runtime with -e VNC_DISPLAY=:X
+ENV VNC_DISPLAY=:3
+ENV DISPLAY=:3
+
+# Install VNC server, desktop environment, and dependencies
+RUN apt-get update && apt-get install -y \
+    tigervnc-standalone-server \
+    tigervnc-common \
+    xfce4 \
+    xfce4-goodies \
+    dbus-x11 \
+    x11-utils \
+    mesa-utils \
+    libgl1-mesa-glx \
+    libgl1-mesa-dri \
+    libglvnd0 \
+    libglx0 \
+    libglu1-mesa \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create VNC user directories
+RUN mkdir -p /root/.vnc
+
+# Set VNC password (default: vncpass)
+RUN echo "vncpass" | vncpasswd -f > /root/.vnc/passwd && \
+    chmod 600 /root/.vnc/passwd
+
+# Create VNC xstartup script
+RUN echo '#!/bin/bash\n\
+unset SESSION_MANAGER\n\
+unset DBUS_SESSION_BUS_ADDRESS\n\
+exec startxfce4' > /root/.vnc/xstartup && \
+    chmod +x /root/.vnc/xstartup
+
+# Set DISPLAY in bashrc for interactive shells
+RUN echo 'export DISPLAY=:1' >> /root/.bashrc
+
+# Copy the VNC wrapper entrypoint
+COPY --chmod=755 entrypoint-vnc-wrapper.sh /entrypoint-vnc-wrapper.sh
+
+# Expose VNC port
+EXPOSE 5901
+
+# Set VNC wrapper as entrypoint
+# This will start VNC then chain to the original container's entrypoint/cmd
+ENTRYPOINT ["/entrypoint-vnc-wrapper.sh"]
+
